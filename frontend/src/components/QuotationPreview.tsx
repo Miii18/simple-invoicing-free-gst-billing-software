@@ -38,6 +38,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
   // button it was on is gone), so a keyboard user does not drop to the page.
@@ -56,11 +57,17 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   useEffect(() => {
     let isMounted = true;
     let objectUrlToRevoke: string | null = null;
+    const isRetry = retryingRef.current;
+    retryingRef.current = false;
+    if (!isRetry) {
+      focusDownloadRef.current = false;
+      if (retrying) setRetrying(false);
+    }
 
     (async () => {
       setLoadingPdf(true);
       // A retry keeps the message and its button on screen, so focus stays on the button.
-      if (!retryingRef.current) setPdfError('');
+      if (!isRetry) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
@@ -76,12 +83,11 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
       } catch (err) {
         const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        focusDownloadRef.current = false;
         setPdfError(message);
+        if (!isRetry || message !== PDF_DOWNLOAD_FAILED) focusDownloadRef.current = false;
         onError?.(message);
       } finally {
         if (isMounted) {
-          retryingRef.current = false;
           setRetrying(false);
           setLoadingPdf(false);
         }
@@ -97,10 +103,14 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   }, [quotation.id, quotation.status, requestPaper, reloadKey]);
 
   useEffect(() => {
-    if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
-    focusDownloadRef.current = false;
-    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>(`button[title="${downloadTitle}"]`)?.focus();
-  }, [pdfUrl, loadingPdf, downloadTitle]);
+    if (!focusDownloadRef.current || loadingPdf) return;
+    if (pdfUrl) {
+      focusDownloadRef.current = false;
+      viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>(`button[title="${downloadTitle}"]`)?.focus();
+    } else if (!retrying && pdfError) {
+      retryButtonRef.current?.focus();
+    }
+  }, [pdfUrl, pdfError, loadingPdf, retrying, downloadTitle]);
 
   const handleRetry = () => {
     if (retryingRef.current) return;
@@ -137,7 +147,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quotation-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} viewOf="quotation" />}
+          menuExtra={<PaperSizePicker value={paper} onChange={(nextPaper) => { focusDownloadRef.current = false; retryingRef.current = false; setRetrying(false); setPaper(nextPaper); }} viewOf="quotation" />}
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
@@ -186,7 +196,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
         >
           {loadingPdf && !retrying ? <p className="muted-text">Loading PDF preview...</p> : null}
           {pdfError && (!loadingPdf || retrying) ? (
-            <PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />
+            <PdfLoadFailed ref={retryButtonRef} message={pdfError} retrying={retrying} onRetry={handleRetry} />
           ) : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
             <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>

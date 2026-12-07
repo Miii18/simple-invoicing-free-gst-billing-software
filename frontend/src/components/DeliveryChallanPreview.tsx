@@ -38,6 +38,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
   // button it was on is gone), so a keyboard user does not drop to the page.
@@ -53,11 +54,17 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   useEffect(() => {
     let isMounted = true;
     let objectUrlToRevoke: string | null = null;
+    const isRetry = retryingRef.current;
+    retryingRef.current = false;
+    if (!isRetry) {
+      focusDownloadRef.current = false;
+      if (retrying) setRetrying(false);
+    }
 
     (async () => {
       setLoadingPdf(true);
       // A retry keeps the message and its button on screen, so focus stays on the button.
-      if (!retryingRef.current) setPdfError('');
+      if (!isRetry) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
@@ -73,12 +80,11 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
       } catch (err) {
         const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        focusDownloadRef.current = false;
         setPdfError(message);
+        if (!isRetry || message !== PDF_DOWNLOAD_FAILED) focusDownloadRef.current = false;
         onError?.(message);
       } finally {
         if (isMounted) {
-          retryingRef.current = false;
           setRetrying(false);
           setLoadingPdf(false);
         }
@@ -94,10 +100,14 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   }, [challan.id, challan.status, copies, requestPaper, reloadKey]);
 
   useEffect(() => {
-    if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
-    focusDownloadRef.current = false;
-    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download delivery challan PDF"]')?.focus();
-  }, [pdfUrl, loadingPdf]);
+    if (!focusDownloadRef.current || loadingPdf) return;
+    if (pdfUrl) {
+      focusDownloadRef.current = false;
+      viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download delivery challan PDF"]')?.focus();
+    } else if (!retrying && pdfError) {
+      retryButtonRef.current?.focus();
+    }
+  }, [pdfUrl, pdfError, loadingPdf, retrying]);
 
   const handleRetry = () => {
     if (retryingRef.current) return;
@@ -118,6 +128,20 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
 
   const handleOpenInNewTab = () => {
     if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopiesChange = (nextCopies: number) => {
+    focusDownloadRef.current = false;
+    retryingRef.current = false;
+    setRetrying(false);
+    setCopies(nextCopies);
+  };
+
+  const handlePaperChange = (nextPaper: typeof paper) => {
+    focusDownloadRef.current = false;
+    retryingRef.current = false;
+    setRetrying(false);
+    setPaper(nextPaper);
   };
 
   return (
@@ -150,7 +174,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
               title: 'Print delivery challan',
             },
           ]}
-          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={setPaper} viewOf="challan" /></>}
+          menuExtra={<><CopiesStepper value={copies} onChange={handleCopiesChange} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={handlePaperChange} viewOf="challan" /></>}
           menu={[
             ...menuActions,
             {
@@ -175,7 +199,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
         >
           {loadingPdf && !retrying ? <p className="muted-text">Loading PDF preview...</p> : null}
           {pdfError && (!loadingPdf || retrying) ? (
-            <PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />
+            <PdfLoadFailed ref={retryButtonRef} message={pdfError} retrying={retrying} onRetry={handleRetry} />
           ) : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
             <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>

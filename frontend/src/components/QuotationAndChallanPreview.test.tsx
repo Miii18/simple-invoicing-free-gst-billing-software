@@ -64,10 +64,21 @@ describe('QuotationPreview and DeliveryChallanPreview retry support', () => {
     expect(html).toContain('Loading PDF preview...');
   });
 
-  it.each(['QuotationPreview.tsx', 'DeliveryChallanPreview.tsx'])('%s uses PdfLoadFailed and resets focusDownloadRef on error', (fileName) => {
+  it.each(['QuotationPreview.tsx', 'DeliveryChallanPreview.tsx'])('%s restores focus only for a user-triggered retry', (fileName) => {
     const source = readFileSync(resolve(__dirname, fileName), 'utf8');
-    expect(source).toContain('<PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />');
+    expect(source).toMatch(/<PdfLoadFailed(?: ref=\{retryButtonRef\})? message=\{pdfError\} retrying=\{retrying\} onRetry=\{handleRetry\} \/>/);
+    expect(source).toContain('const isRetry = retryingRef.current;');
+    expect(source).toContain('retryingRef.current = false;');
+    expect(source).toContain('if (!isRetry) {');
+    expect(source).toContain('if (retrying) setRetrying(false);');
+    expect(source).toContain('if (!isRetry) setPdfError(\'\');');
+    expect(source).toContain('if (!isRetry || message !== PDF_DOWNLOAD_FAILED) focusDownloadRef.current = false;');
     expect(source).toContain('loadingPdf && !retrying');
-    expect(source).toContain('focusDownloadRef.current = false');
+    expect(source).toContain('if (pdfUrl) {');
+    expect(source).toContain('viewerRef.current?.closest');
+    expect(source).toContain('else if (!retrying && pdfError) {');
+    expect(source).toContain('retryButtonRef.current?.focus();');
+    expect(source).toContain('focusDownloadRef.current = true;');
+    expect(source).toContain('if (retryingRef.current) return;');
   });
 });
