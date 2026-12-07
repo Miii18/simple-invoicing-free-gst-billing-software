@@ -38,7 +38,6 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
-  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
   // button it was on is gone), so a keyboard user does not drop to the page.
@@ -81,7 +80,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
         const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
         setPdfError(message);
-        if (!isRetry || message !== PDF_DOWNLOAD_FAILED) focusDownloadRef.current = false;
+        focusDownloadRef.current = false;
         onError?.(message);
       } finally {
         if (isMounted) {
@@ -100,14 +99,10 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   }, [challan.id, challan.status, copies, requestPaper, reloadKey]);
 
   useEffect(() => {
-    if (!focusDownloadRef.current || loadingPdf) return;
-    if (pdfUrl) {
-      focusDownloadRef.current = false;
-      viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download delivery challan PDF"]')?.focus();
-    } else if (!retrying && pdfError) {
-      retryButtonRef.current?.focus();
-    }
-  }, [pdfUrl, pdfError, loadingPdf, retrying]);
+    if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
+    focusDownloadRef.current = false;
+    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download delivery challan PDF"]')?.focus();
+  }, [pdfUrl, loadingPdf]);
 
   const handleRetry = () => {
     if (retryingRef.current) return;
@@ -132,15 +127,11 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
 
   const handleCopiesChange = (nextCopies: number) => {
     focusDownloadRef.current = false;
-    retryingRef.current = false;
-    setRetrying(false);
     setCopies(nextCopies);
   };
 
   const handlePaperChange = (nextPaper: typeof paper) => {
     focusDownloadRef.current = false;
-    retryingRef.current = false;
-    setRetrying(false);
     setPaper(nextPaper);
   };
 
@@ -199,7 +190,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
         >
           {loadingPdf && !retrying ? <p className="muted-text">Loading PDF preview...</p> : null}
           {pdfError && (!loadingPdf || retrying) ? (
-            <PdfLoadFailed ref={retryButtonRef} message={pdfError} retrying={retrying} onRetry={handleRetry} />
+            <PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />
           ) : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
             <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>
